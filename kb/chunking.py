@@ -45,8 +45,59 @@ def heading_chunks(page: dict, max_chars: int = 2000) -> list[dict]:
         most ~max_chars, each piece keeping the same breadcrumb.
       * Chunk text = breadcrumb + "\\n\\n" + body. Use _chunk() to build the dict.
     """
-    # Part 2 — TODO: walk the lines, track the heading path, flush a chunk per section
-    raise NotImplementedError("TODO(Part 2): walk the lines, track the heading path, flush a chunk per section")
+    title = page["title"]
+    out: list[dict] = []
+    path: list[tuple[int, str]] = []          # stack of (level, heading text) below the H1
+    body: list[str] = []
+    in_code = False
+
+    def flush() -> None:
+        text = "\n".join(body).strip()
+        body.clear()
+        if not text:
+            return
+        crumb = " > ".join([title] + [t for _, t in path])
+        for piece in _split(text, max_chars):
+            out.append(_chunk(page, len(out), crumb, f"{crumb}\n\n{piece}"))
+
+    for line in page["markdown"].splitlines():
+        if _FENCE.match(line.strip()):
+            in_code = not in_code
+            body.append(line)
+            continue
+        m = None if in_code else _HEADING.match(line)
+        if not m:
+            body.append(line)
+            continue
+        flush()
+        level, text = len(m.group(1)), m.group(2).strip().rstrip("#").strip()
+        if level == 1:                        # the H1 is the page title: reset the path
+            path.clear()
+            continue
+        while path and path[-1][0] >= level:
+            path.pop()
+        path.append((level, text))
+    flush()
+    return out
+
+
+def _split(text: str, max_chars: int) -> list[str]:
+    """Split a long section on blank lines into pieces of at most ~max_chars."""
+    if len(text) <= max_chars:
+        return [text]
+    pieces, cur = [], ""
+    for para in re.split(r"\n\s*\n", text):
+        para = para.strip()
+        if not para:
+            continue
+        if cur and len(cur) + 2 + len(para) > max_chars:
+            pieces.append(cur)
+            cur = para
+        else:
+            cur = f"{cur}\n\n{para}" if cur else para
+    if cur:
+        pieces.append(cur)
+    return pieces
 
 
 def _chunk(page: dict, i: int, breadcrumb: str, text: str) -> dict:
